@@ -5,11 +5,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o project.zip
+        with: { fetch-depth: 0 }
+      - name: unzip newest upload
+        run: |
+          zip=$(for f in *.zip; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -1 | cut -d' ' -f2-)
+          echo "Using $zip"
+          unzip -o "$zip"
+          echo "VER=$(grep -o 'v0\.[0-9]*' app/src/main/java/tw/autoride/Main.java | head -1)" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
-        with: { name: apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: "apk-${{ env.VER }}", path: app/build/outputs/apk/debug/app-debug.apk }

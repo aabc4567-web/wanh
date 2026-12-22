@@ -4,7 +4,7 @@ import java.util.*; import java.util.regex.*;
 public class Bot extends AccessibilityService {
  static final Pattern TIME=Pattern.compile("(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上)\\s*(\\d{1,2}):(\\d{2})"), DATE=Pattern.compile("(\\d{4})年(\\d{1,2})月(\\d{1,2})日"), FARE=Pattern.compile("車資總計\\s*\\$\\s*([\\d,]+)");
  static class Card { String text=""; AccessibilityNodeInfo btn; String label; }
- static Bot self; long expect, askedAt; android.widget.TextView ball; Handler h=new Handler(Looper.getMainLooper()); SharedPreferences p; Set<String> seen=new HashSet<>();
+ static Bot self; int downs; boolean up; long expect, askedAt; android.widget.TextView ball; Handler h=new Handler(Looper.getMainLooper()); SharedPreferences p; Set<String> seen=new HashSet<>();
  long nextCheck, waitUntil; int scrolls; boolean checking, clicked, needSort=true; long entered;
  List<String> texts=new ArrayList<>(); List<AccessibilityNodeInfo> nodes=new ArrayList<>();
  Runnable loop=new Runnable(){ public void run(){ try{ tick(); }catch(Exception e){ log("錯誤 "+e); } h.postDelayed(this,1500); }};
@@ -32,11 +32,13 @@ public class Bot extends AccessibilityService {
 
  void tick(){
   if(ball!=null) paintBall();
+  if(System.currentTimeMillis()>=waitUntil&&syncClock()) return;
   if(!p.getBoolean("on",false)||System.currentTimeMillis()<waitUntil) return;
   AccessibilityNodeInfo root=getRootInActiveWindow(); if(root==null||getPackageName().contentEquals(root.getPackageName())) return;
   texts.clear(); nodes.clear(); walk(root); String all=String.join("\n",texts);
   boolean list=all.contains("預約時間")&&all.contains("我的行程"), mine=all.contains("已接行程"), home=all.contains("預約單")&&all.contains("未接");
-  if(all.contains("最新消息")){ performGlobalAction(GLOBAL_ACTION_BACK); pause(2000); return; }
+  if(all.contains("預約")||all.contains("車資")||all.contains("最新消息")) p.edit().putString("dump",all).apply();
+  if(all.contains("最新消息")){ for(int i=0;i<texts.size();i++) if(texts.get(i).contains("最新消息")){ Rect r=new Rect(); nodes.get(i).getBoundsInScreen(r); point(width()*0.077f,r.centerY()); break; } pause(2000); return; }
   if(System.currentTimeMillis()-askedAt<15000){ boolean same=false; for(String t:texts) if(when(t)==expect) same=true;
    if(same&&tapExact("確認報名","確認接受","確認預約","確認","確定")){ log("已送出確認 "+fmt(expect)); askedAt=System.currentTimeMillis(); expect=-1; pause(2500); return; }
    if(!same&&all.contains("是否確認")){ tapExact("取消"); askedAt=0; clicked=false; log("確認視窗時間不符，已取消"); pause(2000); return; }
@@ -49,9 +51,12 @@ public class Bot extends AccessibilityService {
   if(home){ tap(find("預約單")); needSort=true; entered=System.currentTimeMillis(); pause(2000); return; }
   if(mine){ readMine(all); return; }
   if(System.currentTimeMillis()>nextCheck){ tap(find("我的行程")); checking=true; scrolls=0; pause(2000); return; }
-  if(needSort){ for(int i=0;i<texts.size();i++) if(texts.get(i).trim().equals("車資")){ press(nodes.get(i)); needSort=false; pause(1500); return; } }
+  if(needSort){ for(int i=0;i<texts.size();i++) if(texts.get(i).contains("預約時間")){ Rect r=new Rect(); nodes.get(i).getBoundsInScreen(r); point(width()*0.772f,r.centerY()+width()*0.122f); needSort=false; downs=0; up=false; pause(2000); return; } }
   for(Card c:cards()) if(handle(c)) return;
-  if(System.currentTimeMillis()-entered>20000){ performGlobalAction(GLOBAL_ACTION_BACK); pause(2000); }
+  int min=num(p,"fare",0); boolean low=false; Matcher fm=FARE.matcher(all); while(fm.find()) if(Integer.parseInt(fm.group(1).replace(",",""))<min) low=true;
+  if(!up&&min>0&&!low&&downs<10){ swipe(0.8f,0.45f,450); downs++; pause(1500); }
+  else if(downs>0){ up=true; swipe(0.4f,0.9f,120); downs--; pause(900); }
+  else { up=false; if(System.currentTimeMillis()-entered>60000){ performGlobalAction(GLOBAL_ACTION_BACK); pause(2000); } else pause(10000); }
  }
 
  void readMine(String all){
@@ -105,6 +110,17 @@ public class Bot extends AccessibilityService {
  boolean tapExact(String... names){ for(String n:names) for(int i=0;i<texts.size();i++) if(texts.get(i).trim().equals(n)){ tap(nodes.get(i)); return true; } return false; }
  void press(AccessibilityNodeInfo n){ Rect r=new Rect(); n.getBoundsInScreen(r); Path path=new Path(); path.moveTo(r.centerX(),r.centerY());
   dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,60)).build(),null,null); }
+ boolean syncClock(){ long now=System.currentTimeMillis();
+  for(long ride:booked()){ long at=ride-num(p,"lead",90)*60000L; String done=p.getString("sys",";");
+   if(at<now+60000||at-now>23*3600000L||done.contains(";"+ride+";")) continue;
+   Calendar k=Calendar.getInstance(); k.setTimeInMillis(at);
+   try{ startActivity(new Intent(android.provider.AlarmClock.ACTION_SET_ALARM).putExtra(android.provider.AlarmClock.EXTRA_HOUR,k.get(11)).putExtra(android.provider.AlarmClock.EXTRA_MINUTES,k.get(12)).putExtra(android.provider.AlarmClock.EXTRA_MESSAGE,"出車 "+fmt(ride)).putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    p.edit().putString("sys",done+ride+";").apply(); log("已送出手機鬧鐘 "+fmt(at)); pause(3000); return true; }catch(Exception e){ log("手機鬧鐘設定失敗 "+e); } }
+  return false; }
+ int width(){ return getResources().getDisplayMetrics().widthPixels; }
+ void gesture(Path path,long ms){ dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,ms)).build(),null,null); }
+ void point(float x,float y){ Path q=new Path(); q.moveTo(x,y); gesture(q,60); }
+ void swipe(float from,float to,long ms){ int H=getResources().getDisplayMetrics().heightPixels; Path q=new Path(); q.moveTo(width()/2f,H*from); q.lineTo(width()/2f,H*to); gesture(q,ms); }
  void pause(long ms){ waitUntil=System.currentTimeMillis()+ms; }
  static String fmt(long t){ return new java.text.SimpleDateFormat("M/d HH:mm").format(t); }
  void log(String s){ String l=fmt(System.currentTimeMillis())+" "+s+"\n"+p.getString("log",""); p.edit().putString("log",l.substring(0,Math.min(l.length(),5000))).apply(); }

@@ -8,7 +8,7 @@ public class Main extends Activity {
  public void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("s",0);
   box=new LinearLayout(this); box.setOrientation(1); box.setPadding(40,40,40,40);
   ScrollView s=new ScrollView(this); s.addView(box); s.setFitsSystemWindows(true); setContentView(s); s.setBackgroundColor(0xff07111f);
-  TextView title=new TextView(this); title.setText("預約單助手\nDRIVER HUD v0.4"); title.setTextSize(26); title.setTextColor(0xff4de3ff); box.addView(title);
+  TextView title=new TextView(this); title.setText("預約單助手\nDRIVER HUD v0.6"); title.setTextSize(26); title.setTextColor(0xff4de3ff); box.addView(title);
   power=new Button(this); power.setTextSize(24); power.setOnClickListener(v->{ if(Bot.self==null){ Toast.makeText(this,"請先開啟無障礙權限",1).show(); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return; } Bot.self.toggle(); paint(); }); box.addView(power,new LinearLayout.LayoutParams(-1,260));
   check("notifyOnly","測試模式：只通知，不按按鈕",true);
   field("from","承接時段 開始（如 05:00，可空白）"); field("to","承接時段 結束（如 12:00，可空白）");

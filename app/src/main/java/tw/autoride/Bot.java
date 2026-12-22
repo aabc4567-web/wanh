@@ -55,7 +55,7 @@ public class Bot extends AccessibilityService {
   if(needSort){ for(int i=0;i<texts.size();i++) if(texts.get(i).trim().equals("車資")){ press(nodes.get(i)); needSort=false; downs=0; up=false; pause(2000); return; } }
   for(Card c:cards()) if(handle(c)) return;
   int min=num(p,"fare",0); boolean low=false; Matcher fm=FARE.matcher(all); while(fm.find()) if(Integer.parseInt(fm.group(1).replace(",",""))<min) low=true;
-  if(!up&&min>0&&!low&&downs<10){ swipe(0.8f,0.45f,450); downs++; pause(1500); }
+  if(!up&&min>0&&(!low||!p.getBoolean("notifyOnly",true))&&downs<10){ swipe(0.8f,0.45f,450); downs++; pause(1500); }
   else if(downs>0){ up=true; swipe(0.4f,0.9f,120); downs--; pause(900); }
   else { up=false; if(System.currentTimeMillis()-entered>60000){ performGlobalAction(GLOBAL_ACTION_BACK); pause(2000); } else pause(10000); }
  }
@@ -79,7 +79,8 @@ public class Bot extends AccessibilityService {
   long at=when(c.text); Matcher f=FARE.matcher(c.text);
   if(c.btn==null||at<System.currentTimeMillis()||!f.find()||!c.text.contains("上車")) return false;
   int fare=Integer.parseInt(f.group(1).replace(",",""));
-  String key=at+"|"+fare; if(seen.contains(key)||fare<num(p,"fare",0)) return false;
+  String key=at+"|"+fare; if(seen.contains(key)) return false;
+  if(fare<num(p,"fare",0)) return skip(c,key,at);
   Calendar k=Calendar.getInstance(); k.setTimeInMillis(at); int m=k.get(11)*60+k.get(12), a=clock("from",0), b=clock("to",1439);
   if(a<=b? m<a||m>b : m<a&&m>b) return skip(c,key,at);
   String pick=c.text.substring(c.text.indexOf("上車")).split("下車")[0], areas=p.getString("areas","");

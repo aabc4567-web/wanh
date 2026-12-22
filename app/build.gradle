@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+  namespace 'tw.autoride'; compileSdk 34
+  defaultConfig { applicationId 'tw.autoride'; minSdk 26; targetSdk 34; versionCode 1; versionName '0.1' }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

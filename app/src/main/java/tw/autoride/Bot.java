@@ -4,7 +4,7 @@ import java.util.*; import java.util.regex.*;
 public class Bot extends AccessibilityService {
  static final Pattern TIME=Pattern.compile("(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上)\\s*(\\d{1,2}):(\\d{2})"), DATE=Pattern.compile("(\\d{4})年(\\d{1,2})月(\\d{1,2})日"), FARE=Pattern.compile("車資總計\\s*\\$\\s*([\\d,]+)");
  static class Card { String text=""; AccessibilityNodeInfo btn; String label; }
- static Bot self; android.widget.TextView ball; Handler h=new Handler(Looper.getMainLooper()); SharedPreferences p; Set<String> seen=new HashSet<>();
+ static Bot self; long expect, askedAt; android.widget.TextView ball; Handler h=new Handler(Looper.getMainLooper()); SharedPreferences p; Set<String> seen=new HashSet<>();
  long nextCheck, waitUntil; int scrolls; boolean checking, clicked, needSort=true; long entered;
  List<String> texts=new ArrayList<>(); List<AccessibilityNodeInfo> nodes=new ArrayList<>();
  Runnable loop=new Runnable(){ public void run(){ try{ tick(); }catch(Exception e){ log("錯誤 "+e); } h.postDelayed(this,1500); }};
@@ -36,6 +36,12 @@ public class Bot extends AccessibilityService {
   AccessibilityNodeInfo root=getRootInActiveWindow(); if(root==null||getPackageName().contentEquals(root.getPackageName())) return;
   texts.clear(); nodes.clear(); walk(root); String all=String.join("\n",texts);
   boolean list=all.contains("預約時間")&&all.contains("我的行程"), mine=all.contains("已接行程"), home=all.contains("預約單")&&all.contains("未接");
+  if(all.contains("最新消息")){ performGlobalAction(GLOBAL_ACTION_BACK); pause(2000); return; }
+  if(System.currentTimeMillis()-askedAt<15000){ boolean same=false; for(String t:texts) if(when(t)==expect) same=true;
+   if(same&&tapExact("確認報名","確認接受","確認預約","確認","確定")){ log("已送出確認 "+fmt(expect)); askedAt=System.currentTimeMillis(); expect=-1; pause(2500); return; }
+   if(!same&&all.contains("是否確認")){ tapExact("取消"); askedAt=0; clicked=false; log("確認視窗時間不符，已取消"); pause(2000); return; }
+   if(expect==-1&&!list&&!mine&&!home&&tapExact("知道了","確定","確認","好")){ clicked=false; pause(2000); return; } }
+  else if(all.contains("是否確認")) return;
   if(!list&&!mine&&!home){
    if(clicked){ clicked=false; p.edit().putBoolean("on",false).putString("dump",all).apply(); Alarm.note(this,"已暫停","按下後出現不認識的畫面，請查看",true); }
    return; }
@@ -43,7 +49,7 @@ public class Bot extends AccessibilityService {
   if(home){ tap(find("預約單")); needSort=true; entered=System.currentTimeMillis(); pause(2000); return; }
   if(mine){ readMine(all); return; }
   if(System.currentTimeMillis()>nextCheck){ tap(find("我的行程")); checking=true; scrolls=0; pause(2000); return; }
-  if(needSort){ needSort=false; int i=texts.indexOf("車資"); if(i>=0){ tap(nodes.get(i)); pause(1500); return; } }
+  if(needSort){ for(int i=0;i<texts.size();i++) if(texts.get(i).trim().equals("車資")){ press(nodes.get(i)); needSort=false; pause(1500); return; } }
   for(Card c:cards()) if(handle(c)) return;
   if(System.currentTimeMillis()-entered>20000){ performGlobalAction(GLOBAL_ACTION_BACK); pause(2000); }
  }
@@ -77,7 +83,7 @@ public class Bot extends AccessibilityService {
   for(String s:p.getString("pending","").split(";")){ if(s.isEmpty()) continue; String[] v=s.split(","); if(System.currentTimeMillis()-Long.parseLong(v[1])<3600000&&Math.abs(Long.parseLong(v[0])-at)<gap) return false; }
   seen.add(key);
   if(p.getBoolean("notifyOnly",true)){ log("符合 "+fmt(at)+" $"+fare); Alarm.note(this,"符合條件的預約單",fmt(at)+" $"+fare,false); return false; }
-  tap(c.btn); clicked=true; log("已按「"+c.label+"」 "+fmt(at)+" $"+fare);
+  tap(c.btn); clicked=true; expect=at; askedAt=System.currentTimeMillis(); log("已按「"+c.label+"」 "+fmt(at)+" $"+fare);
   p.edit().putString("pending",p.getString("pending","")+at+","+System.currentTimeMillis()+";").apply();
   nextCheck=System.currentTimeMillis()+5000; pause(3000); return true;
  }
@@ -96,6 +102,9 @@ public class Bot extends AccessibilityService {
   dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,50)).build(),null,null); }
  boolean scroll(AccessibilityNodeInfo n){ if(n==null) return false; if(n.isScrollable()&&n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
   for(int i=0;i<n.getChildCount();i++) if(scroll(n.getChild(i))) return true; return false; }
+ boolean tapExact(String... names){ for(String n:names) for(int i=0;i<texts.size();i++) if(texts.get(i).trim().equals(n)){ tap(nodes.get(i)); return true; } return false; }
+ void press(AccessibilityNodeInfo n){ Rect r=new Rect(); n.getBoundsInScreen(r); Path path=new Path(); path.moveTo(r.centerX(),r.centerY());
+  dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,60)).build(),null,null); }
  void pause(long ms){ waitUntil=System.currentTimeMillis()+ms; }
  static String fmt(long t){ return new java.text.SimpleDateFormat("M/d HH:mm").format(t); }
  void log(String s){ String l=fmt(System.currentTimeMillis())+" "+s+"\n"+p.getString("log",""); p.edit().putString("log",l.substring(0,Math.min(l.length(),5000))).apply(); }
